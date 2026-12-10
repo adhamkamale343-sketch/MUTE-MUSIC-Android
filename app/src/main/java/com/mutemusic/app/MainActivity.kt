@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var saveWav: CheckBox
     private var receiverRegistered = false
     private var dark = true
+    private var saveWavEnabled = false
     private val bg get() = if (dark) Color.rgb(8,17,16) else Color.rgb(245,249,246)
     private val surface get() = if (dark) Color.rgb(17,31,28) else Color.WHITE
     private val ink get() = if (dark) Color.rgb(241,248,244) else Color.rgb(21,39,31)
@@ -39,7 +40,7 @@ class MainActivity : ComponentActivity() {
             val serviceIntent = Intent(this, AudioCaptureService::class.java).apply {
                 putExtra(AudioCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(AudioCaptureService.EXTRA_RESULT_DATA, result.data)
-                putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWav.isChecked)
+                putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWavEnabled)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
             setStatus("جاري تشغيل محرك عزل الكلام. شغّل فيديو بصوت واضح في تطبيق آخر.")
@@ -145,7 +146,8 @@ class MainActivity : ComponentActivity() {
         val options=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(10),dp(16),dp(10)); background=card() }
         saveWav=CheckBox(this).apply {
             text="حفظ الصوت المعالج بصيغة WAV"; textSize=14f; setTextColor(ink)
-            buttonTintList=ColorStateList.valueOf(green); isChecked=false; minHeight=dp(52)
+            buttonTintList=ColorStateList.valueOf(green); isChecked=saveWavEnabled; minHeight=dp(52)
+            setOnCheckedChangeListener { _, checked -> saveWavEnabled = checked }
         }
         options.addView(saveWav); page.addView(options)
 
