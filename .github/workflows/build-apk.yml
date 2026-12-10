@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-debug-apk:
-    name: Build installable debug APK
+    name: Build voice-isolation APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -25,8 +25,11 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK packages
-        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android SDK, NDK and CMake
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Download pinned DeepFilterNet3 weights
+        run: bash scripts/download-model.sh
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v6
@@ -34,13 +37,13 @@ jobs:
           gradle-version: '8.9'
           cache-provider: basic
 
-      - name: Compile APK
+      - name: Compile native model and APK
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Publish APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MUTE-MUSIC-debug-APK
+          name: MUTE-MUSIC-voice-isolation-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

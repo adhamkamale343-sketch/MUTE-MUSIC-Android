@@ -12,117 +12,191 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.*
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
-    private lateinit var meter: ProgressBar
     private lateinit var levelText: TextView
+    private lateinit var meter: ProgressBar
     private lateinit var saveWav: CheckBox
+    private var receiverRegistered = false
 
-    private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) requestCapture() else status.text = "لازم تسمح بإذن الصوت لتجربة الالتقاط."
-    }
-    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    private val capturePermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            val service = Intent(this, AudioCaptureService::class.java).apply {
-                putExtra(AudioCaptureService.EXTRA_RESULT_CODE, result.resultCode)
-                putExtra(AudioCaptureService.EXTRA_RESULT_DATA, result.data)
-                putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWav.isChecked)
+    private val recordPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) requestProjection() else setStatus("لازم تسمح بإذن الصوت عشان نقدر نعالج صوت التطبيقات.")
+        }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val projectionPermission =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                val serviceIntent = Intent(this, AudioCaptureService::class.java).apply {
+                    putExtra(AudioCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(AudioCaptureService.EXTRA_RESULT_DATA, result.data)
+                    putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWav.isChecked)
+                }
+                ContextCompat.startForegroundService(this, serviceIntent)
+                setStatus("جاري تشغيل محرك فصل الكلام. شغّل فيديو بصوت واضح في تطبيق آخر.")
+            } else {
+                setStatus("لم تتم الموافقة على التقاط الصوت.")
             }
-            ContextCompat.startForegroundService(this, service)
-            status.text = "بدأ الالتقاط. شغّل صوتاً في تطبيق آخر يسمح بالمشاركة."
-        } else status.text = "لم تتم الموافقة على التقاط الصوت."
-    }
+        }
 
-    private val receiver = object : BroadcastReceiver() {
+    private val statsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 AudioCaptureService.ACTION_STATS -> {
-                    val rms = intent.getFloatExtra(AudioCaptureService.EXTRA_RMS, 0f)
+                    val inputRms = intent.getFloatExtra(AudioCaptureService.EXTRA_INPUT_RMS, 0f)
+                    val outputRms = intent.getFloatExtra(AudioCaptureService.EXTRA_OUTPUT_RMS, 0f)
+                    val inferenceMs = intent.getFloatExtra(AudioCaptureService.EXTRA_INFERENCE_MS, 0f)
                     val samples = intent.getLongExtra(AudioCaptureService.EXTRA_SAMPLES, 0L)
-                    meter.progress = (rms * 1000f).toInt().coerceIn(0, 1000)
-                    levelText.text = "مستوى الصوت: ${(rms * 100).toInt().coerceIn(0, 100)}% • Samples: ${samples}"
-                    if (rms > 0.0005f) status.text = "فيه صوت واصل من مسار الالتقاط."
+                    val originalMuted = intent.getBooleanExtra(AudioCaptureService.EXTRA_ORIGINAL_MUTED, false)
+
+                    meter.progress = (inputRms * 1000f).toInt().coerceIn(0, 1000)
+                    levelText.text =
+                        "دخل الصوت: ${(inputRms * 100).toInt().coerceIn(0, 100)}%  •  الخارج: ${(outputRms * 100).toInt().coerceIn(0, 100)}%\n" +
+                        "زمن الذكاء الاصطناعي: ${"%.2f".format(inferenceMs)} ms  •  Samples: $samples"
+
+                    status.text = when {
+                        originalMuted -> "فلتر الكلام يعمل الآن، والصوت المعالج يخرج من الجهاز."
+                        inputRms > 0.0005f -> "تم استقبال إشارة صوت. جاري تجهيز مسار الإخراج الآمن..."
+                        else -> "مستني صوت قابل للالتقاط. بعض التطبيقات تمنع مشاركة صوتها؛ في الحالة دي الصوت الأصلي يفضل شغال."
+                    }
                 }
-                AudioCaptureService.ACTION_FINISHED ->
-                    status.text = intent.getStringExtra(AudioCaptureService.EXTRA_MESSAGE) ?: "انتهى الالتقاط."
+                AudioCaptureService.ACTION_FINISHED -> {
+                    setStatus(intent.getStringExtra(AudioCaptureService.EXTRA_MESSAGE) ?: "انتهت الجلسة.")
+                }
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AudioCaptureService.recoverOriginalAudio(this)
         buildScreen()
-        ContextCompat.registerReceiver(this, receiver, IntentFilter().apply {
-            addAction(AudioCaptureService.ACTION_STATS)
-            addAction(AudioCaptureService.ACTION_FINISHED)
-        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        ContextCompat.registerReceiver(
+            this,
+            statsReceiver,
+            IntentFilter().apply {
+                addAction(AudioCaptureService.ACTION_STATS)
+                addAction(AudioCaptureService.ACTION_FINISHED)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
+
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 22, 22, 22)
-            setBackgroundColor(Color.rgb(8, 13, 22))
+            setPadding(dp(22), dp(22), dp(22), dp(22))
             gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.rgb(8, 13, 22))
         }
-        fun text(value: String, size: Float, color: Int, bold: Boolean = false) =
+
+        fun label(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
             TextView(this).apply {
-                text = value; textSize = size; setTextColor(color)
+                text = value
+                textSize = size
+                setTextColor(color)
                 if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
-                setPadding(0, 8, 0, 8)
+                setPadding(0, dp(7), 0, dp(7))
             }
-        root.addView(text("♫  MUTE MUSIC", 27f, Color.rgb(91, 226, 199), true))
-        root.addView(text("LIVE AUDIO ENGINE • TEST BUILD 0.2.0", 11f, Color.LTGRAY))
-        root.addView(text("التقاط صوت التطبيقات", 20f, Color.WHITE, true))
-        root.addView(text("اختبار الصوت الذي يسمح Android بالتقاطه، قبل إضافة محرك فصل الموسيقى.", 14f, Color.LTGRAY))
+
+        root.addView(label("♫  MUTE MUSIC", 28f, Color.rgb(91, 226, 199), true))
+        root.addView(label("VOICE ISOLATION ENGINE  •  TEST BUILD 0.3.0", 11f, Color.LTGRAY))
+        root.addView(label("فصل الموسيقى عن الكلام", 22f, Color.WHITE, true))
+        root.addView(label(
+            "DeepFilterNet3 يعالج الصوت محلياً على الموبايل لتقليل الموسيقى والضوضاء والإبقاء على الكلام قدر الإمكان.",
+            14f, Color.rgb(185, 199, 215)
+        ))
+
         meter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
+            progress = 0
             progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(82, 222, 194))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(38, 54, 73))
         }
-        root.addView(meter, LinearLayout.LayoutParams(-1, 18))
-        levelText = text("مستوى الصوت: 0%", 13f, Color.LTGRAY)
-        root.addView(levelText)
+        root.addView(meter, LinearLayout.LayoutParams(-1, dp(14)))
+        levelText = label("دخل الصوت: 0%  •  الخارج: 0%\nزمن المعالجة: --", 12f, Color.LTGRAY)
+        root.addView(levelText, LinearLayout.LayoutParams(-1, -2))
+
         saveWav = CheckBox(this).apply {
-            text = "احفظ عينة WAV محلياً (اختياري)"
-            setTextColor(Color.WHITE); isChecked = false
+            text = "احفظ عينة الصوت بعد الفلترة WAV (اختياري)"
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(85, 222, 194))
+            isChecked = false
         }
-        root.addView(saveWav)
+        root.addView(saveWav, LinearLayout.LayoutParams(-1, -2))
+
         root.addView(Button(this).apply {
-            text = "ابدأ التقاط الصوت"
+            text = "ابدأ فصل الموسيقى"
             setOnClickListener {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) requestCapture()
-                else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    requestProjection()
+                } else {
+                    recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
             }
         }, LinearLayout.LayoutParams(-1, -2))
+
         root.addView(Button(this).apply {
-            text = "إيقاف الالتقاط"
+            text = "إيقاف الفلتر"
             setOnClickListener {
-                startService(Intent(this@MainActivity, AudioCaptureService::class.java).setAction(AudioCaptureService.ACTION_STOP))
-                status.text = "جارٍ إيقاف الالتقاط..."
+                startService(Intent(this@MainActivity, AudioCaptureService::class.java).apply {
+                    action = AudioCaptureService.ACTION_STOP
+                })
+                setStatus("جارٍ إيقاف الفلتر وإرجاع صوت التطبيقات إلى حالته الطبيعية...")
             }
         }, LinearLayout.LayoutParams(-1, -2))
-        status = text("جاهز. اضغط ابدأ ووافق على نافذة Android.", 14f, Color.WHITE)
-        root.addView(status)
-        root.addView(text("تنبيه: بعض التطبيقات تمنع التقاط صوتها. هذه النسخة لا تفصل الموسيقى ولا تستبدل الصوت الأصلي بعد.", 12f, Color.rgb(245, 195, 103)))
+
+        status = label(
+            "جاهز. وافق على نافذة Android ثم شغّل فيديو في تطبيق يدعم التقاط الصوت.",
+            13f, Color.WHITE
+        ).apply { gravity = Gravity.CENTER }
+        root.addView(status, LinearLayout.LayoutParams(-1, -2))
+
+        root.addView(label(
+            "مهم: بعض التطبيقات تمنع التقاط صوتها. لن يتم كتم الصوت الأصلي إلا بعد استقبال إشارة صوت فعلية. الفلترة تقلل الموسيقى لكنها لا تضمن إزالتها 100%.",
+            12f, Color.rgb(245, 195, 103)
+        ))
+
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
-    private fun requestCapture() {
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        capturePermission.launch(manager.createScreenCaptureIntent())
+    private fun requestProjection() {
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projectionPermission.launch(manager.createScreenCaptureIntent())
     }
 
+    private fun setStatus(message: String) {
+        if (::status.isInitialized) status.text = message
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     override fun onDestroy() {
-        try { unregisterReceiver(receiver) } catch (_: Exception) { }
+        if (receiverRegistered) {
+            try { unregisterReceiver(statsReceiver) } catch (_: Exception) { }
+            receiverRegistered = false
+        }
         super.onDestroy()
     }
 }
