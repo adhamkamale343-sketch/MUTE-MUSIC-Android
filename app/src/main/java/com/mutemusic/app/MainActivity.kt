@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private var receiverRegistered = false
     private var dark = true
     private var saveWavEnabled = false
+    private var sessionRunning = false
     private val bg get() = if (dark) Color.rgb(8,17,16) else Color.rgb(245,249,246)
     private val surface get() = if (dark) Color.rgb(17,31,28) else Color.WHITE
     private val ink get() = if (dark) Color.rgb(241,248,244) else Color.rgb(21,39,31)
@@ -195,6 +196,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun setStatus(message: String) { if(::status.isInitialized) status.text=message }
     private fun setSessionRunning(running: Boolean) {
+        sessionRunning = running
         if (::startButton.isInitialized) startButton.isEnabled = !running
         if (::stopButton.isInitialized) stopButton.isEnabled = running
     }
