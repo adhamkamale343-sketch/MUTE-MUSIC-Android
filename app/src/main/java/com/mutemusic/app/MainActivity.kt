@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private var dark = true
     private var saveWavEnabled = false
     private var sessionRunning = false
+    private var sessionStarting = false
     private var meterProgress = 0
     private var levelMessage = "الدخل 0%   •   الخرج 0%\nزمن المعالجة: --"
     private var statusMessage = "جاهز. اضغط ابدأ، وافق على نافذة Android، ثم شغّل فيديو في تطبيق آخر."
@@ -39,8 +40,9 @@ class MainActivity : ComponentActivity() {
 
     private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) requestProjection() else {
-            setStatus("لازم تسمح بإذن الصوت عشان نقدر نعالج صوت التطبيقات.")
+            sessionStarting = false
             setSessionRunning(false)
+            setStatus("لازم تسمح بإذن الصوت عشان نقدر نعالج صوت التطبيقات.")
         }
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -51,10 +53,18 @@ class MainActivity : ComponentActivity() {
                 putExtra(AudioCaptureService.EXTRA_RESULT_DATA, result.data)
                 putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWavEnabled)
             }
-            ContextCompat.startForegroundService(this, serviceIntent)
-            setSessionRunning(true)
-            setStatus("جاري تشغيل محرك عزل الكلام. شغّل فيديو بصوت واضح في تطبيق آخر.")
+            try {
+                ContextCompat.startForegroundService(this, serviceIntent)
+                sessionStarting = false
+                setSessionRunning(true)
+                setStatus("جاري تشغيل محرك عزل الكلام. شغّل فيديو بصوت واضح في تطبيق آخر.")
+            } catch (e: Exception) {
+                sessionStarting = false
+                setSessionRunning(false)
+                setStatus("تعذر بدء الخدمة: \${e.message ?: "خطأ غير معروف"}")
+            }
         } else {
+            sessionStarting = false
             setSessionRunning(false)
             setStatus("لم تتم الموافقة على التقاط الصوت.")
         }
@@ -142,6 +152,10 @@ class MainActivity : ComponentActivity() {
             text="ابدأ فصل الموسيقى  →"; isAllCaps=false; textSize=15f; typeface=Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(8,35,22)); background=GradientDrawable().apply { setColor(Color.rgb(75,224,145)); cornerRadius=dp(15).toFloat() }
             setOnClickListener {
+                if (sessionRunning || sessionStarting) return@setOnClickListener
+                sessionStarting = true
+                setSessionStarting(true)
+                setStatus("جاري تجهيز إذن التقاط الصوت...")
                 if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) requestProjection()
                 else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
@@ -173,7 +187,11 @@ class MainActivity : ComponentActivity() {
                 getPreferences(Context.MODE_PRIVATE).edit().putBoolean("save_wav", checked).apply()
             }
         }
-        options.addView(saveWav); page.addView(options)
+        options.addView(saveWav)
+        options.addView(label("يُحفظ التسجيل داخل مجلد Music الخاص بالتطبيق، ويُطبق الاختيار على الجلسة التالية.",11f,muted).apply {
+            setPadding(dp(36),0,dp(4),dp(10))
+        })
+        page.addView(options)
 
         stopButton=Button(this).apply {
             text="إيقاف الفلتر"; isAllCaps=false; textSize=14f; setTextColor(ink); background=card()
@@ -204,14 +222,19 @@ class MainActivity : ComponentActivity() {
         statusMessage = message
         if(::status.isInitialized) status.text=message
     }
+    private fun setSessionStarting(starting: Boolean) {
+        sessionStarting = starting
+        if (::startButton.isInitialized) {
+            startButton.isEnabled = !starting && !sessionRunning
+            startButton.text = if (starting) "جاري التجهيز..." else if (sessionRunning) "المعالجة شغالة  •  LIVE" else "ابدأ فصل الموسيقى  →"
+            startButton.alpha = if (starting || sessionRunning) 0.78f else 1f
+        }
+        if (::stopButton.isInitialized) stopButton.isEnabled = sessionRunning
+        if (::saveWav.isInitialized) saveWav.isEnabled = !starting && !sessionRunning
+    }
     private fun setSessionRunning(running: Boolean) {
         sessionRunning = running
-        if (::startButton.isInitialized) {
-            startButton.isEnabled = !running
-            startButton.text = if (running) "المعالجة شغالة  •  LIVE" else "ابدأ فصل الموسيقى  →"
-            startButton.alpha = if (running) 0.72f else 1f
-        }
-        if (::stopButton.isInitialized) stopButton.isEnabled = running
+        setSessionStarting(sessionStarting)
     }
     override fun onDestroy() {
         if(receiverRegistered) { try { unregisterReceiver(statsReceiver) } catch (_:Exception) { }; receiverRegistered=false }
