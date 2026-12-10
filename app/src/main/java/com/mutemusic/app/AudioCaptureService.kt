@@ -79,7 +79,7 @@ class AudioCaptureService : Service() {
                     stopSelf()
                 }
             }, null)
-            beginCapture(intent.getBooleanExtra(EXTRA_SAVE_WAV, false))
+            beginCapture(intent?.getBooleanExtra(EXTRA_SAVE_WAV, false) ?: false)
         } catch (e: Exception) {
             Log.e(TAG, "Capture startup failed", e)
             finish("تعذر بدء الالتقاط: ${e.message ?: "خطأ غير معروف"}")
