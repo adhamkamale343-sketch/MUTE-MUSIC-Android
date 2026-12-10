@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         dark = getPreferences(Context.MODE_PRIVATE).getBoolean("dark_mode", true)
+        saveWavEnabled = getPreferences(Context.MODE_PRIVATE).getBoolean("save_wav", false)
         AudioCaptureService.recoverOriginalAudio(this)
         buildScreen()
         ContextCompat.registerReceiver(this, statsReceiver, IntentFilter().apply {
@@ -147,7 +148,10 @@ class MainActivity : ComponentActivity() {
         saveWav=CheckBox(this).apply {
             text="حفظ الصوت المعالج بصيغة WAV"; textSize=14f; setTextColor(ink)
             buttonTintList=ColorStateList.valueOf(green); isChecked=saveWavEnabled; minHeight=dp(52)
-            setOnCheckedChangeListener { _, checked -> saveWavEnabled = checked }
+            setOnCheckedChangeListener { _, checked ->
+                saveWavEnabled = checked
+                getPreferences(Context.MODE_PRIVATE).edit().putBoolean("save_wav", checked).apply()
+            }
         }
         options.addView(saveWav); page.addView(options)
 
