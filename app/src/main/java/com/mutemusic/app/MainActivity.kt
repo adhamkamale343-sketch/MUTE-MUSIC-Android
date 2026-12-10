@@ -197,7 +197,11 @@ class MainActivity : ComponentActivity() {
     private fun setStatus(message: String) { if(::status.isInitialized) status.text=message }
     private fun setSessionRunning(running: Boolean) {
         sessionRunning = running
-        if (::startButton.isInitialized) startButton.isEnabled = !running
+        if (::startButton.isInitialized) {
+            startButton.isEnabled = !running
+            startButton.text = if (running) "المعالجة شغالة  •  LIVE" else "ابدأ فصل الموسيقى  →"
+            startButton.alpha = if (running) 0.72f else 1f
+        }
         if (::stopButton.isInitialized) stopButton.isEnabled = running
     }
     override fun onDestroy() {
