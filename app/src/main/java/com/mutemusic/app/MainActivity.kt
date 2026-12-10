@@ -28,6 +28,9 @@ class MainActivity : ComponentActivity() {
     private var dark = true
     private var saveWavEnabled = false
     private var sessionRunning = false
+    private var meterProgress = 0
+    private var levelMessage = "الدخل 0%   •   الخرج 0%\nزمن المعالجة: --"
+    private var statusMessage = "جاهز. اضغط ابدأ، وافق على نافذة Android، ثم شغّل فيديو في تطبيق آخر."
     private val bg get() = if (dark) Color.rgb(8,17,16) else Color.rgb(245,249,246)
     private val surface get() = if (dark) Color.rgb(17,31,28) else Color.WHITE
     private val ink get() = if (dark) Color.rgb(241,248,244) else Color.rgb(21,39,31)
@@ -66,13 +69,16 @@ class MainActivity : ComponentActivity() {
                     val inferenceMs = intent.getFloatExtra(AudioCaptureService.EXTRA_INFERENCE_MS, 0f)
                     val samples = intent.getLongExtra(AudioCaptureService.EXTRA_SAMPLES, 0L)
                     val originalMuted = intent.getBooleanExtra(AudioCaptureService.EXTRA_ORIGINAL_MUTED, false)
-                    meter.progress = (inputRms * 1000f).toInt().coerceIn(0,1000)
-                    levelText.text = "الدخل ${(inputRms*100).toInt().coerceIn(0,100)}%   •   الخرج ${(outputRms*100).toInt().coerceIn(0,100)}%\nزمن المعالجة: ${"%.2f".format(inferenceMs)} ms   •   Samples: $samples"
-                    status.text = when {
+                    meterProgress = (inputRms * 1000f).toInt().coerceIn(0,1000)
+                    meter.progress = meterProgress
+                    levelMessage = "الدخل ${(inputRms*100).toInt().coerceIn(0,100)}%   •   الخرج ${(outputRms*100).toInt().coerceIn(0,100)}%\nزمن المعالجة: ${"%.2f".format(inferenceMs)} ms   •   Samples: $samples"
+                    levelText.text = levelMessage
+                    statusMessage = when {
                         originalMuted -> "الفلتر يعمل الآن — الصوت المعالج يخرج من الجهاز."
                         inputRms > 0.0005f -> "وصلت إشارة صوت. جاري تجهيز مسار الإخراج الآمن..."
                         else -> "في انتظار صوت قابل للالتقاط. بعض التطبيقات تمنع مشاركة الصوت؛ وقتها سيظل الصوت الأصلي شغالاً."
                     }
+                    status.text = statusMessage
                 }
                 AudioCaptureService.ACTION_FINISHED -> {
                     setSessionRunning(false)
@@ -150,11 +156,11 @@ class MainActivity : ComponentActivity() {
         row.addView(label("مستوى الإشارة",14f,ink,true),LinearLayout.LayoutParams(0,-2,1f))
         row.addView(label("LIVE METER",10f,green,true)); monitor.addView(row)
         meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
-            max=1000; progress=0; progressTintList=ColorStateList.valueOf(green)
+            max=1000; progress=meterProgress; progressTintList=ColorStateList.valueOf(green)
             progressBackgroundTintList=ColorStateList.valueOf(if(dark) Color.rgb(42,60,51) else Color.rgb(225,237,228))
         }
         monitor.addView(meter,LinearLayout.LayoutParams(-1,dp(9)).apply { topMargin=dp(17); bottomMargin=dp(12) })
-        levelText=label("الدخل 0%   •   الخرج 0%\nزمن المعالجة: --",12f,muted); monitor.addView(levelText)
+        levelText=label(levelMessage,12f,muted); monitor.addView(levelText)
         page.addView(monitor)
 
         page.addView(label("إعدادات الجلسة",18f,ink,true).apply { setPadding(dp(2),dp(22),0,dp(12)) })
@@ -182,7 +188,7 @@ class MainActivity : ComponentActivity() {
 
         val statusCard=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(14),dp(16),dp(14)); background=card() }
         statusCard.addView(label("حالة المحرك",11f,green,true))
-        status=label("جاهز. اضغط ابدأ، وافق على نافذة Android، ثم شغّل فيديو في تطبيق آخر.",13f,ink).apply { setPadding(0,dp(7),0,0) }
+        status=label(statusMessage,13f,ink).apply { setPadding(0,dp(7),0,0) }
         statusCard.addView(status); page.addView(statusCard,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(14) })
         page.addView(label("معلومة مهمة\nبعض التطبيقات تمنع التقاط صوتها. لن يتم كتم الصوت الأصلي إلا بعد استقبال إشارة فعلية. الفلترة تقلل الموسيقى والضوضاء لكنها لا تضمن إزالتها بنسبة 100%.",11f,muted).apply {
             setPadding(dp(3),dp(16),dp(3),0)
@@ -194,7 +200,10 @@ class MainActivity : ComponentActivity() {
         val manager=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionPermission.launch(manager.createScreenCaptureIntent())
     }
-    private fun setStatus(message: String) { if(::status.isInitialized) status.text=message }
+    private fun setStatus(message: String) {
+        statusMessage = message
+        if(::status.isInitialized) status.text=message
+    }
     private fun setSessionRunning(running: Boolean) {
         sessionRunning = running
         if (::startButton.isInitialized) {
