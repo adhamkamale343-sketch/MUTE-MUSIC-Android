@@ -12,6 +12,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,6 +124,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildScreen() {
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (dark) 0 else
+            (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20),dp(18),dp(20),dp(30)); setBackgroundColor(bg)
         }
@@ -195,6 +201,7 @@ class MainActivity : ComponentActivity() {
 
         stopButton=Button(this).apply {
             text="إيقاف الفلتر"; isAllCaps=false; textSize=14f; setTextColor(ink); background=card()
+            contentDescription = "إيقاف معالجة الصوت وإرجاع الصوت الأصلي"
             setOnClickListener {
                 startService(Intent(this@MainActivity,AudioCaptureService::class.java).apply { action=AudioCaptureService.ACTION_STOP })
                 isEnabled=false
