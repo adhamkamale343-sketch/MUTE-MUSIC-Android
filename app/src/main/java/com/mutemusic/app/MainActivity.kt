@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 sessionStarting = false
                 setSessionRunning(false)
-                setStatus("تعذر بدء الخدمة: \${e.message ?: "خطأ غير معروف"}")
+                setStatus("تعذر بدء الخدمة: ${e.message ?: "خطأ غير معروف"}")
             }
         } else {
             sessionStarting = false
