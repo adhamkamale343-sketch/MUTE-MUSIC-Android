@@ -22,6 +22,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var levelText: TextView
     private lateinit var meter: ProgressBar
     private lateinit var saveWav: CheckBox
+    private lateinit var startButton: Button
+    private lateinit var stopButton: Button
     private var receiverRegistered = false
     private var dark = true
     private var saveWavEnabled = false
@@ -32,7 +34,10 @@ class MainActivity : ComponentActivity() {
     private val green = Color.rgb(45,205,128)
 
     private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) requestProjection() else setStatus("لازم تسمح بإذن الصوت عشان نقدر نعالج صوت التطبيقات.")
+        if (granted) requestProjection() else {
+            setStatus("لازم تسمح بإذن الصوت عشان نقدر نعالج صوت التطبيقات.")
+            setSessionRunning(false)
+        }
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val projectionPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -43,13 +48,18 @@ class MainActivity : ComponentActivity() {
                 putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWavEnabled)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
+            setSessionRunning(true)
             setStatus("جاري تشغيل محرك عزل الكلام. شغّل فيديو بصوت واضح في تطبيق آخر.")
-        } else setStatus("لم تتم الموافقة على التقاط الصوت.")
+        } else {
+            setSessionRunning(false)
+            setStatus("لم تتم الموافقة على التقاط الصوت.")
+        }
     }
     private val statsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 AudioCaptureService.ACTION_STATS -> {
+                    setSessionRunning(true)
                     val inputRms = intent.getFloatExtra(AudioCaptureService.EXTRA_INPUT_RMS, 0f)
                     val outputRms = intent.getFloatExtra(AudioCaptureService.EXTRA_OUTPUT_RMS, 0f)
                     val inferenceMs = intent.getFloatExtra(AudioCaptureService.EXTRA_INFERENCE_MS, 0f)
@@ -63,7 +73,10 @@ class MainActivity : ComponentActivity() {
                         else -> "في انتظار صوت قابل للالتقاط. بعض التطبيقات تمنع مشاركة الصوت؛ وقتها سيظل الصوت الأصلي شغالاً."
                     }
                 }
-                AudioCaptureService.ACTION_FINISHED -> setStatus(intent.getStringExtra(AudioCaptureService.EXTRA_MESSAGE) ?: "انتهت الجلسة.")
+                AudioCaptureService.ACTION_FINISHED -> {
+                    setSessionRunning(false)
+                    setStatus(intent.getStringExtra(AudioCaptureService.EXTRA_MESSAGE) ?: "انتهت الجلسة.")
+                }
             }
         }
     }
@@ -118,7 +131,7 @@ class MainActivity : ComponentActivity() {
         val headline=label("صوت أوضح.\nضوضاء أقل.",30f,Color.WHITE,true)
         headline.setPadding(0,dp(16),0,dp(8)); hero.addView(headline)
         hero.addView(label("عزل ذكي للكلام باستخدام DeepFilterNet3 — معالجة محلية على جهازك.",13f,Color.rgb(210,231,218)))
-        val start=Button(this).apply {
+        startButton=Button(this).apply {
             text="ابدأ فصل الموسيقى  →"; isAllCaps=false; textSize=15f; typeface=Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(8,35,22)); background=GradientDrawable().apply { setColor(Color.rgb(75,224,145)); cornerRadius=dp(15).toFloat() }
             setOnClickListener {
@@ -126,7 +139,7 @@ class MainActivity : ComponentActivity() {
                 else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
-        hero.addView(start,LinearLayout.LayoutParams(-1,dp(54)).apply { topMargin=dp(20) })
+        hero.addView(startButton,LinearLayout.LayoutParams(-1,dp(54)).apply { topMargin=dp(20) })
         page.addView(hero,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(24) })
 
         val monitorTitle=label("مراقبة الصوت",18f,ink,true).apply { setPadding(dp(2),dp(24),0,dp(12)) }
@@ -155,14 +168,16 @@ class MainActivity : ComponentActivity() {
         }
         options.addView(saveWav); page.addView(options)
 
-        val stop=Button(this).apply {
+        stopButton=Button(this).apply {
             text="إيقاف الفلتر"; isAllCaps=false; textSize=14f; setTextColor(ink); background=card()
             setOnClickListener {
                 startService(Intent(this@MainActivity,AudioCaptureService::class.java).apply { action=AudioCaptureService.ACTION_STOP })
+                isEnabled=false
                 setStatus("جارٍ إيقاف الفلتر وإرجاع صوت التطبيقات إلى حالته الطبيعية...")
             }
         }
-        page.addView(stop,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(12) })
+        page.addView(stopButton,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(12) })
+        setSessionRunning(false)
 
         val statusCard=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(14),dp(16),dp(14)); background=card() }
         statusCard.addView(label("حالة المحرك",11f,green,true))
@@ -179,6 +194,10 @@ class MainActivity : ComponentActivity() {
         projectionPermission.launch(manager.createScreenCaptureIntent())
     }
     private fun setStatus(message: String) { if(::status.isInitialized) status.text=message }
+    private fun setSessionRunning(running: Boolean) {
+        if (::startButton.isInitialized) startButton.isEnabled = !running
+        if (::stopButton.isInitialized) stopButton.isEnabled = running
+    }
     override fun onDestroy() {
         if(receiverRegistered) { try { unregisterReceiver(statsReceiver) } catch (_:Exception) { }; receiverRegistered=false }
         super.onDestroy()
