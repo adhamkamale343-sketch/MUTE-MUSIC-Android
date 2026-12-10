@@ -2,22 +2,17 @@ package com.mutemusic.app
 
 import android.Manifest
 import android.app.Activity
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.content.*
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -28,30 +23,28 @@ class MainActivity : ComponentActivity() {
     private lateinit var meter: ProgressBar
     private lateinit var saveWav: CheckBox
     private var receiverRegistered = false
+    private var dark = true
+    private val bg get() = if (dark) Color.rgb(8,17,16) else Color.rgb(245,249,246)
+    private val surface get() = if (dark) Color.rgb(17,31,28) else Color.WHITE
+    private val ink get() = if (dark) Color.rgb(241,248,244) else Color.rgb(21,39,31)
+    private val muted get() = if (dark) Color.rgb(164,185,173) else Color.rgb(91,112,99)
+    private val green = Color.rgb(45,205,128)
 
-    private val recordPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) requestProjection() else setStatus("لازم تسمح بإذن الصوت عشان نقدر نعالج صوت التطبيقات.")
-        }
-
-    private val notificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
-    private val projectionPermission =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-                val serviceIntent = Intent(this, AudioCaptureService::class.java).apply {
-                    putExtra(AudioCaptureService.EXTRA_RESULT_CODE, result.resultCode)
-                    putExtra(AudioCaptureService.EXTRA_RESULT_DATA, result.data)
-                    putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWav.isChecked)
-                }
-                ContextCompat.startForegroundService(this, serviceIntent)
-                setStatus("جاري تشغيل محرك فصل الكلام. شغّل فيديو بصوت واضح في تطبيق آخر.")
-            } else {
-                setStatus("لم تتم الموافقة على التقاط الصوت.")
+    private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) requestProjection() else setStatus("لازم تسمح بإذن الصوت عشان نقدر نعالج صوت التطبيقات.")
+    }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val projectionPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val serviceIntent = Intent(this, AudioCaptureService::class.java).apply {
+                putExtra(AudioCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(AudioCaptureService.EXTRA_RESULT_DATA, result.data)
+                putExtra(AudioCaptureService.EXTRA_SAVE_WAV, saveWav.isChecked)
             }
-        }
-
+            ContextCompat.startForegroundService(this, serviceIntent)
+            setStatus("جاري تشغيل محرك عزل الكلام. شغّل فيديو بصوت واضح في تطبيق آخر.")
+        } else setStatus("لم تتم الموافقة على التقاط الصوت.")
+    }
     private val statsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -61,142 +54,127 @@ class MainActivity : ComponentActivity() {
                     val inferenceMs = intent.getFloatExtra(AudioCaptureService.EXTRA_INFERENCE_MS, 0f)
                     val samples = intent.getLongExtra(AudioCaptureService.EXTRA_SAMPLES, 0L)
                     val originalMuted = intent.getBooleanExtra(AudioCaptureService.EXTRA_ORIGINAL_MUTED, false)
-
-                    meter.progress = (inputRms * 1000f).toInt().coerceIn(0, 1000)
-                    levelText.text =
-                        "دخل الصوت: ${(inputRms * 100).toInt().coerceIn(0, 100)}%  •  الخارج: ${(outputRms * 100).toInt().coerceIn(0, 100)}%\n" +
-                        "زمن الذكاء الاصطناعي: ${"%.2f".format(inferenceMs)} ms  •  Samples: $samples"
-
+                    meter.progress = (inputRms * 1000f).toInt().coerceIn(0,1000)
+                    levelText.text = "الدخل ${(inputRms*100).toInt().coerceIn(0,100)}%   •   الخرج ${(outputRms*100).toInt().coerceIn(0,100)}%\nزمن المعالجة: ${"%.2f".format(inferenceMs)} ms   •   Samples: $samples"
                     status.text = when {
-                        originalMuted -> "فلتر الكلام يعمل الآن، والصوت المعالج يخرج من الجهاز."
-                        inputRms > 0.0005f -> "تم استقبال إشارة صوت. جاري تجهيز مسار الإخراج الآمن..."
-                        else -> "مستني صوت قابل للالتقاط. بعض التطبيقات تمنع مشاركة صوتها؛ في الحالة دي الصوت الأصلي يفضل شغال."
+                        originalMuted -> "الفلتر يعمل الآن — الصوت المعالج يخرج من الجهاز."
+                        inputRms > 0.0005f -> "وصلت إشارة صوت. جاري تجهيز مسار الإخراج الآمن..."
+                        else -> "في انتظار صوت قابل للالتقاط. بعض التطبيقات تمنع مشاركة الصوت؛ وقتها سيظل الصوت الأصلي شغالاً."
                     }
                 }
-                AudioCaptureService.ACTION_FINISHED -> {
-                    setStatus(intent.getStringExtra(AudioCaptureService.EXTRA_MESSAGE) ?: "انتهت الجلسة.")
-                }
+                AudioCaptureService.ACTION_FINISHED -> setStatus(intent.getStringExtra(AudioCaptureService.EXTRA_MESSAGE) ?: "انتهت الجلسة.")
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        dark = getPreferences(Context.MODE_PRIVATE).getBoolean("dark_mode", true)
         AudioCaptureService.recoverOriginalAudio(this)
         buildScreen()
-
-        ContextCompat.registerReceiver(
-            this,
-            statsReceiver,
-            IntentFilter().apply {
-                addAction(AudioCaptureService.ACTION_STATS)
-                addAction(AudioCaptureService.ACTION_FINISHED)
-            },
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        ContextCompat.registerReceiver(this, statsReceiver, IntentFilter().apply {
+            addAction(AudioCaptureService.ACTION_STATS); addAction(AudioCaptureService.ACTION_FINISHED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
-
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun card(color: Int = surface, radius: Int = 22) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), if (dark) Color.rgb(39,66,54) else Color.rgb(222,235,225))
+    }
+    private fun label(value: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(this).apply {
+        text = value; textSize = size; setTextColor(color)
+        if (bold) typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
 
     private fun buildScreen() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(22), dp(22), dp(22))
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.rgb(8, 13, 22))
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20),dp(18),dp(20),dp(30)); setBackgroundColor(bg)
         }
-
-        fun label(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
-            TextView(this).apply {
-                text = value
-                textSize = size
-                setTextColor(color)
-                if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
-                setPadding(0, dp(7), 0, dp(7))
-            }
-
-        root.addView(label("♫  MUTE MUSIC", 28f, Color.rgb(91, 226, 199), true))
-        root.addView(label("VOICE ISOLATION ENGINE  •  TEST BUILD 0.3.0", 11f, Color.LTGRAY))
-        root.addView(label("فصل الموسيقى عن الكلام", 22f, Color.WHITE, true))
-        root.addView(label(
-            "DeepFilterNet3 يعالج الصوت محلياً على الموبايل لتقليل الموسيقى والضوضاء والإبقاء على الكلام قدر الإمكان.",
-            14f, Color.rgb(185, 199, 215)
-        ))
-
-        meter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 1000
-            progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(82, 222, 194))
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(38, 54, 73))
-        }
-        root.addView(meter, LinearLayout.LayoutParams(-1, dp(14)))
-        levelText = label("دخل الصوت: 0%  •  الخارج: 0%\nزمن المعالجة: --", 12f, Color.LTGRAY)
-        root.addView(levelText, LinearLayout.LayoutParams(-1, -2))
-
-        saveWav = CheckBox(this).apply {
-            text = "احفظ عينة الصوت بعد الفلترة WAV (اختياري)"
-            setTextColor(Color.WHITE)
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(85, 222, 194))
-            isChecked = false
-        }
-        root.addView(saveWav, LinearLayout.LayoutParams(-1, -2))
-
-        root.addView(Button(this).apply {
-            text = "ابدأ فصل الموسيقى"
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(label("MUTE MUSIC",21f,ink,true))
+        brand.addView(label("VOICE ISOLATION",10f,muted,true))
+        header.addView(brand,LinearLayout.LayoutParams(0,-2,1f))
+        val theme = label(if(dark) "☀  Light" else "☾  Dark",13f,green,true).apply {
+            gravity=Gravity.CENTER; setPadding(dp(15),dp(10),dp(15),dp(10)); background=card(radius=30)
             setOnClickListener {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    requestProjection()
-                } else {
-                    recordPermission.launch(Manifest.permission.RECORD_AUDIO)
-                }
+                dark=!dark; getPreferences(Context.MODE_PRIVATE).edit().putBoolean("dark_mode",dark).apply(); buildScreen()
             }
-        }, LinearLayout.LayoutParams(-1, -2))
+        }
+        header.addView(theme); page.addView(header)
 
-        root.addView(Button(this).apply {
-            text = "إيقاف الفلتر"
+        val hero = LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(22),dp(20),dp(22))
+            background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(17,75,52),Color.rgb(20,42,34),Color.rgb(18,31,29))).apply { cornerRadius=dp(26).toFloat() }
+        }
+        hero.addView(label("●  ENGINE READY     •     VERSION 0.3.0",10f,Color.rgb(153,245,190),true))
+        val headline=label("صوت أوضح.\nضوضاء أقل.",30f,Color.WHITE,true)
+        headline.setPadding(0,dp(16),0,dp(8)); hero.addView(headline)
+        hero.addView(label("عزل ذكي للكلام باستخدام DeepFilterNet3 — معالجة محلية على جهازك.",13f,Color.rgb(210,231,218)))
+        val start=Button(this).apply {
+            text="ابدأ فصل الموسيقى  →"; isAllCaps=false; textSize=15f; typeface=Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(8,35,22)); background=GradientDrawable().apply { setColor(Color.rgb(75,224,145)); cornerRadius=dp(15).toFloat() }
             setOnClickListener {
-                startService(Intent(this@MainActivity, AudioCaptureService::class.java).apply {
-                    action = AudioCaptureService.ACTION_STOP
-                })
+                if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) requestProjection()
+                else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        hero.addView(start,LinearLayout.LayoutParams(-1,dp(54)).apply { topMargin=dp(20) })
+        page.addView(hero,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(24) })
+
+        val monitorTitle=label("مراقبة الصوت",18f,ink,true).apply { setPadding(dp(2),dp(24),0,dp(12)) }
+        page.addView(monitorTitle)
+        val monitor=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(17),dp(18),dp(17)); background=card() }
+        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        row.addView(label("مستوى الإشارة",14f,ink,true),LinearLayout.LayoutParams(0,-2,1f))
+        row.addView(label("LIVE METER",10f,green,true)); monitor.addView(row)
+        meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max=1000; progress=0; progressTintList=ColorStateList.valueOf(green)
+            progressBackgroundTintList=ColorStateList.valueOf(if(dark) Color.rgb(42,60,51) else Color.rgb(225,237,228))
+        }
+        monitor.addView(meter,LinearLayout.LayoutParams(-1,dp(9)).apply { topMargin=dp(17); bottomMargin=dp(12) })
+        levelText=label("الدخل 0%   •   الخرج 0%\nزمن المعالجة: --",12f,muted); monitor.addView(levelText)
+        page.addView(monitor)
+
+        page.addView(label("إعدادات الجلسة",18f,ink,true).apply { setPadding(dp(2),dp(22),0,dp(12)) })
+        val options=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(10),dp(16),dp(10)); background=card() }
+        saveWav=CheckBox(this).apply {
+            text="حفظ الصوت المعالج بصيغة WAV"; textSize=14f; setTextColor(ink)
+            buttonTintList=ColorStateList.valueOf(green); isChecked=false; minHeight=dp(52)
+        }
+        options.addView(saveWav); page.addView(options)
+
+        val stop=Button(this).apply {
+            text="إيقاف الفلتر"; isAllCaps=false; textSize=14f; setTextColor(ink); background=card()
+            setOnClickListener {
+                startService(Intent(this@MainActivity,AudioCaptureService::class.java).apply { action=AudioCaptureService.ACTION_STOP })
                 setStatus("جارٍ إيقاف الفلتر وإرجاع صوت التطبيقات إلى حالته الطبيعية...")
             }
-        }, LinearLayout.LayoutParams(-1, -2))
+        }
+        page.addView(stop,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(12) })
 
-        status = label(
-            "جاهز. وافق على نافذة Android ثم شغّل فيديو في تطبيق يدعم التقاط الصوت.",
-            13f, Color.WHITE
-        ).apply { gravity = Gravity.CENTER }
-        root.addView(status, LinearLayout.LayoutParams(-1, -2))
-
-        root.addView(label(
-            "مهم: بعض التطبيقات تمنع التقاط صوتها. لن يتم كتم الصوت الأصلي إلا بعد استقبال إشارة صوت فعلية. الفلترة تقلل الموسيقى لكنها لا تضمن إزالتها 100%.",
-            12f, Color.rgb(245, 195, 103)
-        ))
-
-        setContentView(ScrollView(this).apply { addView(root) })
+        val statusCard=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(14),dp(16),dp(14)); background=card() }
+        statusCard.addView(label("حالة المحرك",11f,green,true))
+        status=label("جاهز. اضغط ابدأ، وافق على نافذة Android، ثم شغّل فيديو في تطبيق آخر.",13f,ink).apply { setPadding(0,dp(7),0,0) }
+        statusCard.addView(status); page.addView(statusCard,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(14) })
+        page.addView(label("معلومة مهمة\nبعض التطبيقات تمنع التقاط صوتها. لن يتم كتم الصوت الأصلي إلا بعد استقبال إشارة فعلية. الفلترة تقلل الموسيقى والضوضاء لكنها لا تضمن إزالتها بنسبة 100%.",11f,muted).apply {
+            setPadding(dp(3),dp(16),dp(3),0)
+        })
+        setContentView(ScrollView(this).apply { isFillViewport=true; setBackgroundColor(bg); addView(page) })
     }
 
     private fun requestProjection() {
-        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val manager=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionPermission.launch(manager.createScreenCaptureIntent())
     }
-
-    private fun setStatus(message: String) {
-        if (::status.isInitialized) status.text = message
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
+    private fun setStatus(message: String) { if(::status.isInitialized) status.text=message }
     override fun onDestroy() {
-        if (receiverRegistered) {
-            try { unregisterReceiver(statsReceiver) } catch (_: Exception) { }
-            receiverRegistered = false
-        }
+        if(receiverRegistered) { try { unregisterReceiver(statsReceiver) } catch (_:Exception) { }; receiverRegistered=false }
         super.onDestroy()
     }
 }
