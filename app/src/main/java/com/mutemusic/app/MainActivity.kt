@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         page.addView(stopButton,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(12) })
-        setSessionRunning(false)
+        setSessionRunning(sessionRunning)
 
         val statusCard=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(14),dp(16),dp(14)); background=card() }
         statusCard.addView(label("حالة المحرك",11f,green,true))
