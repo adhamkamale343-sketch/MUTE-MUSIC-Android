@@ -3,7 +3,7 @@ name: Build MUTE MUSIC APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'ui/**']
 
 permissions:
   contents: read
