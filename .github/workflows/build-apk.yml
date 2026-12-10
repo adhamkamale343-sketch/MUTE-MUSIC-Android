@@ -3,7 +3,13 @@ name: Build MUTE MUSIC APK
 on:
   workflow_dispatch:
   push:
+    branches: [main, 'ui/**']
+  pull_request:
     branches: [main]
+
+concurrency:
+  group: mute-music-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
