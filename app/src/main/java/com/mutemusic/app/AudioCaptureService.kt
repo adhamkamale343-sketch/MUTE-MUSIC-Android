@@ -188,16 +188,20 @@ class AudioCaptureService : Service() {
         )
         check(minimum > 0) { "صيغة التقاط الصوت غير مدعومة على الجهاز." }
 
-        audioRecord = AudioRecord.Builder()
+        val recorder = AudioRecord.Builder()
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(minimum * 2, FRAME * Float.SIZE_BYTES * 4))
+            .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 2))
             .setAudioPlaybackCaptureConfig(config)
             .build()
 
-        check(audioRecord?.state == AudioRecord.STATE_INITIALIZED) {
+        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
             "تعذر تهيئة AudioRecord لالتقاط صوت التطبيقات."
         }
-        audioRecord?.startRecording()
+
+        // Keep the capture queue at the smallest practical size accepted by AudioRecord.
+        // The builder buffer is two model frames, or the device minimum when that is larger.
+        audioRecord = recorder
+        recorder.startRecording()
     }
 
     private fun setupAudioOutput() {
@@ -217,17 +221,21 @@ class AudioCaptureService : Service() {
         )
         check(minimum > 0) { "صيغة إخراج الصوت غير مدعومة على الجهاز." }
 
-        audioTrack = AudioTrack.Builder()
+        val track = AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 4))
+            .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
 
-        check(audioTrack?.state == AudioTrack.STATE_INITIALIZED) { "تعذر تهيئة إخراج الصوت المعالج." }
-        audioTrack?.setVolume(outputVolume)
-        audioTrack?.play()
+        check(track.state == AudioTrack.STATE_INITIALIZED) { "تعذر تهيئة إخراج الصوت المعالج." }
+
+        // Keep the playback queue at the smallest practical size accepted by AudioTrack.
+        // The builder buffer is two model frames, or the device minimum when that is larger.
+        track.setVolume(outputVolume)
+        audioTrack = track
+        track.play()
     }
 
     private fun processLoop() {
