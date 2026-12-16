@@ -190,7 +190,7 @@ class AudioCaptureService : Service() {
 
         audioRecord = AudioRecord.Builder()
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(minimum * 2, FRAME * Float.SIZE_BYTES * 4))
+            .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 2))
             .setAudioPlaybackCaptureConfig(config)
             .build()
 
@@ -220,7 +220,7 @@ class AudioCaptureService : Service() {
         audioTrack = AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 4))
+            .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
