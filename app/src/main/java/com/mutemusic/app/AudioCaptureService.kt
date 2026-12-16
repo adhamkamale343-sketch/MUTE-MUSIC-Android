@@ -188,16 +188,23 @@ class AudioCaptureService : Service() {
         )
         check(minimum > 0) { "صيغة التقاط الصوت غير مدعومة على الجهاز." }
 
-        audioRecord = AudioRecord.Builder()
+        val recorder = AudioRecord.Builder()
             .setAudioFormat(format)
             .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 2))
             .setAudioPlaybackCaptureConfig(config)
             .build()
 
-        check(audioRecord?.state == AudioRecord.STATE_INITIALIZED) {
+        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
             "تعذر تهيئة AudioRecord لالتقاط صوت التطبيقات."
         }
-        audioRecord?.startRecording()
+
+        // Keep capture buffering close to the device's native audio burst.
+        // Android may clamp this to its supported minimum.
+        val inputBurstFrames = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
+            ?.toIntOrNull() ?: FRAME
+        recorder.setBufferSizeInFrames(maxOf(FRAME * 2, inputBurstFrames * 2))
+        audioRecord = recorder
+        recorder.startRecording()
     }
 
     private fun setupAudioOutput() {
@@ -217,7 +224,7 @@ class AudioCaptureService : Service() {
         )
         check(minimum > 0) { "صيغة إخراج الصوت غير مدعومة على الجهاز." }
 
-        audioTrack = AudioTrack.Builder()
+        val track = AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(format)
             .setBufferSizeInBytes(maxOf(minimum, FRAME * Float.SIZE_BYTES * 2))
@@ -225,9 +232,15 @@ class AudioCaptureService : Service() {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
 
-        check(audioTrack?.state == AudioTrack.STATE_INITIALIZED) { "تعذر تهيئة إخراج الصوت المعالج." }
-        audioTrack?.setVolume(outputVolume)
-        audioTrack?.play()
+        check(track.state == AudioTrack.STATE_INITIALIZED) { "تعذر تهيئة إخراج الصوت المعالج." }
+
+        // Shrink the playback queue to roughly two native bursts (but never below two model frames).
+        val outputBurstFrames = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
+            ?.toIntOrNull() ?: FRAME
+        track.setBufferSizeInFrames(maxOf(FRAME * 2, outputBurstFrames * 2))
+        track.setVolume(outputVolume)
+        audioTrack = track
+        track.play()
     }
 
     private fun processLoop() {
