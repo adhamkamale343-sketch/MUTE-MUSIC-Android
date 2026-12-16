@@ -198,11 +198,8 @@ class AudioCaptureService : Service() {
             "تعذر تهيئة AudioRecord لالتقاط صوت التطبيقات."
         }
 
-        // Keep capture buffering close to the device's native audio burst.
-        // Android may clamp this to its supported minimum.
-        val inputBurstFrames = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
-            ?.toIntOrNull() ?: FRAME
-        recorder.setBufferSizeInFrames(maxOf(FRAME * 2, inputBurstFrames * 2))
+        // Keep the capture queue at the smallest practical size accepted by AudioRecord.
+        // The builder buffer is two model frames, or the device minimum when that is larger.
         audioRecord = recorder
         recorder.startRecording()
     }
@@ -234,10 +231,8 @@ class AudioCaptureService : Service() {
 
         check(track.state == AudioTrack.STATE_INITIALIZED) { "تعذر تهيئة إخراج الصوت المعالج." }
 
-        // Shrink the playback queue to roughly two native bursts (but never below two model frames).
-        val outputBurstFrames = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
-            ?.toIntOrNull() ?: FRAME
-        track.setBufferSizeInFrames(maxOf(FRAME * 2, outputBurstFrames * 2))
+        // Keep the playback queue at the smallest practical size accepted by AudioTrack.
+        // The builder buffer is two model frames, or the device minimum when that is larger.
         track.setVolume(outputVolume)
         audioTrack = track
         track.play()
